@@ -6,14 +6,9 @@ import io
 
 app = FastAPI()
 
+# Load model
+model = tf.keras.models.load_model("model.keras")
 
-
-# Load SavedModel as inference layer
-model = tf.keras.layers.TFSMLayer(
-    "saved_model",
-    call_endpoint="serving_default"
-)
-# ✅ Labels (MUST match training order)
 labels = [
     "Tomato___Bacterial_spot",
     "Tomato___Early_blight",
@@ -27,29 +22,29 @@ labels = [
     "Tomato___healthy"
 ]
 
-# 🔥 Preprocess
+@app.get("/")
+def home():
+    return {"status": "API is running"}
+
 def preprocess_image(image: Image.Image):
     image = image.resize((224, 224))
     img_array = np.array(image)
-
-    img_array = (img_array / 127.5) - 1  # MobileNetV3
-
+    img_array = (img_array / 127.5) - 1
     img_array = np.expand_dims(img_array, axis=0)
     return img_array
-
 
 @app.post("/predict")
 async def predict(file: UploadFile = File(...)):
     contents = await file.read()
 
-    image = Image.open(io.BytesIO(contents)).convert("RGB")
+    try:
+        image = Image.open(io.BytesIO(contents)).convert("RGB")
+    except:
+        return {"error": "Invalid image file"}
 
     input_data = preprocess_image(image)
 
-    outputs = model(input_data)
-
-# Extract tensor from dict
-    predictions = list(outputs.values())[0].numpy()
+    predictions = model(input_data, training=False).numpy()
 
     predicted_index = int(np.argmax(predictions[0]))
     confidence = float(np.max(predictions[0]) * 100)
